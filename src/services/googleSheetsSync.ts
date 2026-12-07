@@ -58,6 +58,34 @@ function buildActionUrl(baseUrl: string, action: string): string {
   return `${baseUrl}${sep}action=${encodeURIComponent(action)}`;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs = 10000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      redirect: "follow",
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function formatFetchError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    if (err.name === "AbortError") {
+      return "انتهت مهلة الاتصال (10 ثوانٍ)، يرجى التحقق من الإنترنت أو صحة الرابط.";
+    }
+    return `${fallback}: ${err.message}`;
+  }
+  return fallback;
+}
+
 export async function testConnection(webAppUrl: string): Promise<PullResult> {
   const url = webAppUrl.trim();
   if (!url) {
@@ -65,7 +93,9 @@ export async function testConnection(webAppUrl: string): Promise<PullResult> {
   }
 
   try {
-    const res = await fetch(buildActionUrl(url, "ping"), { method: "GET" });
+    const res = await fetchWithTimeout(buildActionUrl(url, "ping"), {
+      method: "GET"
+    });
     if (!res.ok) {
       return { ok: false, count: 0, message: `خطأ في الاتصال: HTTP ${res.status}` };
     }
@@ -82,7 +112,7 @@ export async function testConnection(webAppUrl: string): Promise<PullResult> {
     return {
       ok: false,
       count: 0,
-      message: err instanceof Error ? `تعذر الاتصال: ${err.message}` : "تعذر الاتصال بالخادم"
+      message: formatFetchError(err, "تعذر الاتصال بالخادم")
     };
   }
 }
@@ -94,7 +124,9 @@ export async function pullFromSheet(explicitUrl?: string): Promise<PullResult> {
   }
 
   try {
-    const res = await fetch(buildActionUrl(url, "getAll"), { method: "GET" });
+    const res = await fetchWithTimeout(buildActionUrl(url, "getAll"), {
+      method: "GET"
+    });
     if (!res.ok) {
       return { ok: false, count: 0, message: `فشل السحب: HTTP ${res.status}` };
     }
@@ -163,7 +195,7 @@ export async function pullFromSheet(explicitUrl?: string): Promise<PullResult> {
     return {
       ok: false,
       count: 0,
-      message: err instanceof Error ? err.message : "تعذر سحب البيانات"
+      message: formatFetchError(err, "تعذر سحب البيانات")
     };
   }
 }
@@ -194,7 +226,7 @@ export async function pushSingleOrder(order: WorkOrder, explicitUrl?: string): P
       receiver: order.receiver
     };
 
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload)
@@ -270,7 +302,7 @@ export async function deleteOrderFromSheet(
   if (!url || rowIndex < 5) return false;
 
   try {
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ action: "delete", rowIndex })
