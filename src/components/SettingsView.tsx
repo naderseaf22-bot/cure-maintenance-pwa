@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { CloudDownload, UploadCloud, Link2, Plus, Trash2, Edit3, Check, X } from "lucide-react";
-import { db, getSetting, setSetting, type Department } from "../db/database";
+import {
+  db,
+  getSetting,
+  setSetting,
+  DEFAULT_WEB_APP_URL,
+  type Department
+} from "../db/database";
 import {
   pullFromSheet,
   syncPendingOrders,
@@ -19,21 +25,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   theme
 }) => {
   const isDark = theme === "dark";
-  const [webAppUrl, setWebAppUrl] = useState("");
+  const [webAppUrl, setWebAppUrl] = useState(DEFAULT_WEB_APP_URL);
   const [newDept, setNewDept] = useState("");
   const [editingDeptId, setEditingDeptId] = useState<number | null>(null);
   const [editingDeptName, setEditingDeptName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    getSetting("webAppUrl").then(setWebAppUrl);
+    const savedLocal =
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem("cure_web_app_url")
+        : null;
+    if (savedLocal && savedLocal.trim()) {
+      setWebAppUrl(savedLocal.trim());
+    } else {
+      getSetting("webAppUrl").then((val) => {
+        setWebAppUrl((val && val.trim()) || DEFAULT_WEB_APP_URL);
+      });
+    }
   }, []);
+
+  const persistUrl = async (url: string) => {
+    const clean = url.trim();
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("cure_web_app_url", clean);
+    }
+    await setSetting("webAppUrl", clean);
+    return clean;
+  };
 
   const handleSaveAndTest = async () => {
     setBusy(true);
+    setStatusMessage(null);
     try {
-      await setSetting("webAppUrl", webAppUrl.trim());
-      const res = await testConnection(webAppUrl.trim());
+      const clean = await persistUrl(webAppUrl);
+      const res = await testConnection(clean);
+      setStatusMessage({ ok: res.ok, text: res.message });
       onNotify(res.message);
     } finally {
       setBusy(false);
@@ -42,9 +70,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handlePull = async () => {
     setBusy(true);
+    setStatusMessage(null);
     try {
-      await setSetting("webAppUrl", webAppUrl.trim());
-      const res = await pullFromSheet(webAppUrl.trim());
+      const clean = await persistUrl(webAppUrl);
+      const res = await pullFromSheet(clean);
+      setStatusMessage({ ok: res.ok, text: res.message });
       onNotify(res.message);
     } finally {
       setBusy(false);
@@ -53,9 +83,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handlePushPending = async () => {
     setBusy(true);
+    setStatusMessage(null);
     try {
-      await setSetting("webAppUrl", webAppUrl.trim());
-      const res = await syncPendingOrders(webAppUrl.trim());
+      const clean = await persistUrl(webAppUrl);
+      const res = await syncPendingOrders(clean);
+      setStatusMessage({ ok: res.ok, text: res.message });
       onNotify(res.message);
     } finally {
       setBusy(false);
@@ -152,6 +184,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span>مزامنة البلاغات المعلقة</span>
           </button>
         </div>
+
+        {statusMessage && (
+          <div
+            className={`rounded-xl px-4 py-3 text-xs sm:text-sm font-medium border ${
+              statusMessage.ok
+                ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
+                : "bg-rose-500/15 border-rose-500/30 text-rose-400"
+            }`}
+          >
+            {statusMessage.text}
+          </div>
+        )}
       </div>
 
       <div className={`rounded-2xl border p-4 sm:p-6 space-y-4 ${cardClass}`}>

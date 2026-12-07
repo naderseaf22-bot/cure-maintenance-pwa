@@ -2,6 +2,7 @@ import {
   db,
   getSetting,
   calculateSavings,
+  DEFAULT_WEB_APP_URL,
   type WorkOrder,
   type WorkOrderType,
   type WorkOrderStatus,
@@ -42,8 +43,19 @@ export interface PushResult {
 }
 
 async function resolveUrl(explicitUrl?: string): Promise<string> {
-  const url = (explicitUrl ?? (await getSetting("webAppUrl"))).trim();
-  return url;
+  if (explicitUrl && explicitUrl.trim()) return explicitUrl.trim();
+  const fromStorage =
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("cure_web_app_url") || ""
+      : "";
+  if (fromStorage.trim()) return fromStorage.trim();
+  const fromDb = await getSetting("webAppUrl");
+  return (fromDb || DEFAULT_WEB_APP_URL).trim();
+}
+
+function buildActionUrl(baseUrl: string, action: string): string {
+  const sep = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${sep}action=${encodeURIComponent(action)}`;
 }
 
 export async function testConnection(webAppUrl: string): Promise<PullResult> {
@@ -53,24 +65,24 @@ export async function testConnection(webAppUrl: string): Promise<PullResult> {
   }
 
   try {
-    const res = await fetch(url, { method: "GET" });
+    const res = await fetch(buildActionUrl(url, "ping"), { method: "GET" });
     if (!res.ok) {
-      return { ok: false, count: 0, message: `خطأ في الاتصال: ${res.status}` };
+      return { ok: false, count: 0, message: `خطأ في الاتصال: HTTP ${res.status}` };
     }
     const data = await res.json();
-    if (data.status !== "success" || !Array.isArray(data.records)) {
+    if (data.status && data.status !== "success" && data.ok !== true) {
       return { ok: false, count: 0, message: data.message || "استجابة غير صالحة من الخادم" };
     }
     return {
       ok: true,
-      count: data.records.length,
-      message: `تم الاتصال بنجاح! عدد السجلات في الشيت: ${data.records.length}`
+      count: Array.isArray(data.records) ? data.records.length : 0,
+      message: "تم الاتصال بالخادم بنجاح!"
     };
   } catch (err) {
     return {
       ok: false,
       count: 0,
-      message: err instanceof Error ? err.message : "تعذر الاتصال بالخادم"
+      message: err instanceof Error ? `تعذر الاتصال: ${err.message}` : "تعذر الاتصال بالخادم"
     };
   }
 }
@@ -82,9 +94,9 @@ export async function pullFromSheet(explicitUrl?: string): Promise<PullResult> {
   }
 
   try {
-    const res = await fetch(url, { method: "GET" });
+    const res = await fetch(buildActionUrl(url, "getAll"), { method: "GET" });
     if (!res.ok) {
-      return { ok: false, count: 0, message: `فشل السحب: ${res.status}` };
+      return { ok: false, count: 0, message: `فشل السحب: HTTP ${res.status}` };
     }
     const data = await res.json();
     if (data.status !== "success" || !Array.isArray(data.records)) {
