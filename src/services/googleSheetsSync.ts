@@ -105,17 +105,31 @@ export async function testConnection(webAppUrl: string): Promise<PullResult> {
     const res = await fetchWithTimeout(buildActionUrl(url, "ping"), {
       method: "GET"
     });
+    const rawText = await res.text();
     if (!res.ok) {
-      return { ok: false, count: 0, message: `خطأ في الاتصال: HTTP ${res.status}` };
+      return { ok: false, count: 0, message: `HTTP ${res.status}: ${rawText || res.statusText}` };
     }
-    const data = await res.json();
-    if (data.status && data.status !== "success" && data.ok !== true) {
-      return { ok: false, count: 0, message: data.message || "استجابة غير صالحة من الخادم" };
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return { ok: false, count: 0, message: `استجابة غير صالحة من الخادم: ${rawText.slice(0, 200)}` };
+    }
+
+    const hasRecords = Array.isArray(data.records);
+    if (data.status !== "success" && !hasRecords) {
+      return {
+        ok: false,
+        count: 0,
+        message: String(data.message || rawText || "استجابة غير صالحة من الخادم")
+      };
     }
     return {
       ok: true,
-      count: Array.isArray(data.records) ? data.records.length : 0,
-      message: "تم الاتصال بالخادم بنجاح!"
+      count: hasRecords ? (data.records as unknown[]).length : 0,
+      message: hasRecords
+        ? `تم الاتصال بالخادم بنجاح! عدد السجلات: ${(data.records as unknown[]).length}`
+        : "تم الاتصال بالخادم بنجاح!"
     };
   } catch (err) {
     return {
@@ -136,15 +150,27 @@ export async function pullFromSheet(explicitUrl?: string): Promise<PullResult> {
     const res = await fetchWithTimeout(buildActionUrl(url, "getAll"), {
       method: "GET"
     });
+    const rawText = await res.text();
     if (!res.ok) {
-      return { ok: false, count: 0, message: `فشل السحب: HTTP ${res.status}` };
+      return { ok: false, count: 0, message: `HTTP ${res.status}: ${rawText || res.statusText}` };
     }
-    const data = await res.json();
-    if (data.status !== "success" || !Array.isArray(data.records)) {
-      return { ok: false, count: 0, message: data.message || "بيانات غير صالحة" };
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return { ok: false, count: 0, message: `استجابة غير صالحة من الخادم: ${rawText.slice(0, 200)}` };
     }
 
-    const records: SheetRecord[] = data.records;
+    const hasRecords = Array.isArray(data.records);
+    if (data.status !== "success" && !hasRecords) {
+      return {
+        ok: false,
+        count: 0,
+        message: String(data.message || rawText || "بيانات غير صالحة")
+      };
+    }
+
+    const records: SheetRecord[] = hasRecords ? (data.records as SheetRecord[]) : [];
     let upserted = 0;
 
     await db.transaction("rw", db.workOrders, async () => {
