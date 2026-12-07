@@ -61,7 +61,7 @@ function buildActionUrl(baseUrl: string, action: string): string {
 async function fetchWithTimeout(
   url: string,
   options: RequestInit,
-  timeoutMs = 10000
+  timeoutMs = 12000
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -79,11 +79,20 @@ async function fetchWithTimeout(
 function formatFetchError(err: unknown, fallback: string): string {
   if (err instanceof Error) {
     if (err.name === "AbortError") {
-      return "انتهت مهلة الاتصال (10 ثوانٍ)، يرجى التحقق من الإنترنت أو صحة الرابط.";
+      return "انتهت مهلة الاتصال (12 ثانية)، يرجى التحقق من الإنترنت أو صحة الرابط.";
     }
     return `${fallback}: ${err.message}`;
   }
   return fallback;
+}
+
+function normalizeSheetStatus(raw: string): WorkOrderStatus {
+  const s = (raw || "").trim();
+  if (!s || s === "مفتوح") return "مفتوح";
+  if (s === "تم الاغلاق" || s === "تم الإغلاق") return "تم الإغلاق";
+  if (s === "جارٍ الإصلاح") return "جارٍ الإصلاح";
+  if (s.includes("بانتظار")) return "بانتظار قطع غيار/مشتريات";
+  return "مفتوح";
 }
 
 export async function testConnection(webAppUrl: string): Promise<PullResult> {
@@ -166,7 +175,7 @@ export async function pullFromSheet(explicitUrl?: string): Promise<PullResult> {
           spareCost,
           externalCost,
           savings,
-          status: (rec.status as WorkOrderStatus) || "مفتوح",
+          status: normalizeSheetStatus(rec.status),
           photoDoc: (rec.photoDoc as PhotoDocOption) || "غير مطلوب",
           receiver: rec.receiver || "",
           syncStatus: "synced",
